@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ImportPilot Africa</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+:root{font-family:Inter,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#10231c;background:#f5f7f6}
+*{box-sizing:border-box}body{margin:0}.wrap{max-width:1100px;margin:auto;padding:24px 16px}
+header{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:22px}
+.logo{font-size:25px;font-weight:800}.logo span{color:#168f5b}
+.card{background:#fff;border:1px solid #dfe7e3;border-radius:18px;padding:20px;box-shadow:0 6px 22px #10231c0d;margin-bottom:18px}
+h1,h2{margin-top:0}.muted{color:#66756f}.hidden{display:none!important}
+button{border:0;border-radius:11px;padding:12px 16px;background:#168f5b;color:white;font-weight:700;cursor:pointer}
+button.secondary{background:#eaf2ee;color:#146b47}button.danger{background:#eee;color:#333}
+.auth{max-width:430px;margin:8vh auto}.auth h1{font-size:30px}
+label{display:block;font-size:14px;font-weight:700;margin:12px 0 6px}
+input{width:100%;padding:12px;border:1px solid #cbd8d2;border-radius:10px;font-size:16px}
+.grid{display:grid;grid-template-columns:1.35fr .65fr;gap:18px}
+.fields{display:grid;grid-template-columns:1fr 1fr;gap:4px 12px}
+.result p{display:flex;justify-content:space-between;border-bottom:1px solid #edf1ef;padding:9px 0}
+.reco{background:#eaf7f0;border-radius:14px;padding:16px;margin-top:12px}
+.tablewrap{overflow:auto}table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:11px;border-bottom:1px solid #e7ece9;white-space:nowrap}
+.msg{margin:12px 0 0;font-weight:700}.ok{color:#168f5b}.err{color:#b42318}
+@media(max-width:760px){.grid{grid-template-columns:1fr}.fields{grid-template-columns:1fr}.wrap{padding:16px}}
+</style>
+</head>
+<body>
+<div id="authView" class="wrap">
+  <section class="card auth">
+    <div class="logo">ImportPilot <span>Africa</span></div>
+    <p class="muted">Calcule ton coût d'importation, ton bénéfice et ton prix de vente.</p>
+    <div id="authMode"><h1>Connexion</h1></div>
+    <label>Email</label><input id="email" type="email" autocomplete="email" placeholder="ton@email.com">
+    <label>Mot de passe</label><input id="password" type="password" autocomplete="current-password" placeholder="••••••••">
+    <button id="authBtn" style="width:100%;margin-top:16px">Se connecter</button>
+    <p id="authMsg" class="msg"></p>
+    <button id="toggleAuth" class="secondary" style="width:100%;margin-top:8px">Créer un compte</button>
+  </section>
+</div>
+
+<div id="appView" class="wrap hidden">
+<header><div class="logo">ImportPilot <span>Africa</span></div><button id="logout" class="danger">Déconnexion</button></header>
+<section class="grid">
+  <section class="card">
+    <h1>Calculateur d’importation</h1>
+    <div class="fields">
+      <div><label>Produit</label><input id="name" placeholder="Ex. Sneakers"></div>
+      <div><label>Quantité</label><input id="q" type="number" value="1" min="1"></div>
+      <div><label>Prix fournisseur ¥</label><input id="unit" type="number" value="0" min="0"></div>
+      <div><label>Taux ¥ → FCFA</label><input id="rate" type="number" value="90" min="0"></div>
+      <div><label>Transport Chine FCFA</label><input id="china" type="number" value="0" min="0"></div>
+      <div><label>Transport international FCFA</label><input id="intl" type="number" value="0" min="0"></div>
+      <div><label>Douane / taxes FCFA</label><input id="customs" type="number" value="0" min="0"></div>
+      <div><label>Autres frais FCFA</label><input id="other" type="number" value="0" min="0"></div>
+      <div><label>Prix de vente / unité FCFA</label><input id="sale" type="number" value="0" min="0"></div>
+    </div>
+    <button id="save" style="margin-top:18px">Enregistrer le produit</button>
+    <p id="saveMsg" class="msg"></p>
+  </section>
+  <aside class="card result">
+    <h2>Résultat</h2>
+    <p><span>Coût total</span><strong id="total">0 F</strong></p>
+    <p><span>Coût réel / unité</span><strong id="cost">0 F</strong></p>
+    <p><span>Bénéfice / unité</span><strong id="profit">0 F</strong></p>
+    <p><span>Marge</span><strong id="margin">0 %</strong></p>
+    <div class="reco">Prix conseillé à 40 %<br><strong id="reco" style="font-size:23px">0 F</strong></div>
+  </aside>
+</section>
+<section class="card"><h2>Mes produits</h2><div id="products">Chargement…</div></section>
+</div>
+
+<script>
+const SUPABASE_URL="https://osofekzxlodcrvukumix.supabase.co";
+const SUPABASE_KEY="sb_publishable_as6Q-7FrjYQc6FOpAFwRJQ_ulgh4PAg";
+const sb=window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
+const $=id=>document.getElementById(id);
+let signUp=false,user=null;
+const fmt=n=>Number(n||0).toLocaleString("fr-FR",{maximumFractionDigits:0})+" F";
+function vals(){
+ const q=+$("q").value||0,p=+$("unit").value||0,r=+$("rate").value||0;
+ const total=q*p*r+(+$("china").value||0)+(+$("intl").value||0)+(+$("customs").value||0)+(+$("other").value||0);
+ const cost=q?total/q:0,sale=+$("sale").value||0,profit=sale-cost,margin=sale?profit/sale*100:0,reco=cost/.6||0;
+ return {total,cost,profit,margin,reco};
+}
+function calc(){const z=vals();$("total").textContent=fmt(z.total);$("cost").textContent=fmt(z.cost);$("profit").textContent=fmt(z.profit);$("margin").textContent=z.margin.toFixed(1)+" %";$("reco").textContent=fmt(z.reco)}
+document.querySelectorAll("input").forEach(x=>x.addEventListener("input",calc));
+$("toggleAuth").onclick=()=>{signUp=!signUp;$("authMode").innerHTML="<h1>"+(signUp?"Créer un compte":"Connexion")+"</h1>";$("authBtn").textContent=signUp?"Créer mon compte":"Se connecter";$("toggleAuth").textContent=signUp?"J’ai déjà un compte":"Créer un compte";$("authMsg").textContent=""};
+$("authBtn").onclick=async()=>{
+ const email=$("email").value.trim(),password=$("password").value;
+ $("authMsg").textContent="";
+ if(!email||!password)return $("authMsg").textContent="Entre ton email et ton mot de passe.";
+ const res=signUp?await sb.auth.signUp({email,password}):await sb.auth.signInWithPassword({email,password});
+ if(res.error)return $("authMsg").textContent=res.error.message;
+ if(signUp&&!res.data.session)return $("authMsg").textContent="Compte créé. Vérifie ton email puis connecte-toi.";
+ showApp();
+};
+$("logout").onclick=async()=>{await sb.auth.signOut();showAuth()};
+async function showApp(){const r=await sb.auth.getUser();user=r.data.user;if(!user)return showAuth();$("authView").classList.add("hidden");$("appView").classList.remove("hidden");calc();loadProducts()}
+function showAuth(){$("appView").classList.add("hidden");$("authView").classList.remove("hidden")}
+async function loadProducts(){
+ const {data,error}=await sb.from("products").select("id,name,quantity,unit_real_cost,selling_price,margin_percent").eq("user_id",user.id).order("created_at",{ascending:false});
+ if(error)return $("products").innerHTML='<p class="err">'+error.message+"</p>";
+ if(!data?.length)return $("products").innerHTML='<p class="muted">Aucun produit enregistré.</p>';
+ $("products").innerHTML="<div class='tablewrap'><table><thead><tr><th>Produit</th><th>Qté</th><th>Coût/unité</th><th>Vente</th><th>Marge</th></tr></thead><tbody>"+data.map(x=>`<tr><td>${esc(x.name)}</td><td>${x.quantity}</td><td>${fmt(x.unit_real_cost)}</td><td>${fmt(x.selling_price)}</td><td>${Number(x.margin_percent||0).toFixed(1)}%</td></tr>`).join("")+"</tbody></table></div>"
+}
+function esc(s){return String(s??"").replace(/[&<>"']/g,m=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[m]))}
+$("save").onclick=async()=>{
+ $("saveMsg").textContent="";
+ if(!user)return;
+ const z=vals(),name=$("name").value.trim();if(!name)return $("saveMsg").textContent="Ajoute le nom du produit.";
+ const x={user_id:user.id,name,quantity:+$("q").value||0,currency:"CNY",unit_supplier_price:+$("unit").value||0,exchange_rate:+$("rate").value||0,china_transport:+$("china").value||0,international_transport:+$("intl").value||0,customs:+$("customs").value||0,other_fees:+$("other").value||0,selling_price:+$("sale").value||0,total_cost:z.total,unit_real_cost:z.cost,unit_profit:z.profit,margin_percent:z.margin,recommended_selling_price:z.reco};
+ const {error}=await sb.from("products").insert(x);
+ if(error){$("saveMsg").textContent=error.message;$("saveMsg").className="msg err";return}
+ $("saveMsg").textContent="Produit enregistré ✅";$("saveMsg").className="msg ok";$("name").value="";loadProducts()
+};
+(async()=>{const r=await sb.auth.getSession();if(r.data.session)showApp();else showAuth();calc()})();
+</script>
+</body>
+</html>
